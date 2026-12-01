@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer Churn Lab</title>
+  <meta name="description" content="Interactive churn analysis: Kaplan-Meier survival curves, Cox model, churn prediction, customer segments and a retention what-if simulator on 7,043 telecom customers.">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" defer></script>
+  <script src="model.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="bar">
+      <div class="brand">
+        <h1>Customer Churn Lab</h1>
+        <p>Why and when do telecom customers leave, and what would it be worth to keep them?</p>
+      </div>
+      <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch colour theme">Dark mode</button>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" data-tab="overview">Overview</button>
+      <button class="tab" role="tab" data-tab="survival">Survival curves</button>
+      <button class="tab" role="tab" data-tab="drivers">Churn drivers</button>
+      <button class="tab" role="tab" data-tab="models">Model lab</button>
+      <button class="tab" role="tab" data-tab="score">Score a customer</button>
+      <button class="tab" role="tab" data-tab="segments">Segments</button>
+      <button class="tab" role="tab" data-tab="simulator">Retention simulator</button>
+      <button class="tab" role="tab" data-tab="method">Method</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="loading" id="loading">Loading analysis results…</div>
+
+  <!-- 1. Overview -->
+  <section class="panel" id="tab-overview" role="tabpanel" hidden>
+    <div class="grid side">
+      <div class="card stack">
+        <div>
+          <div class="muted small">Churn rate</div>
+          <div class="hero"><span class="value" id="ov-rate"></span></div>
+          <p class="muted" id="ov-rate-note"></p>
+        </div>
+        <div class="grid g2" id="ov-tiles"></div>
+      </div>
+      <div class="card">
+        <h3>Share of customers still active, by months since joining</h3>
+        <p class="muted small">Kaplan-Meier survival curve for all customers. The shaded band is the 95% confidence interval.</p>
+        <div class="chart" id="ov-km"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Key findings</h3>
+      <ol class="findings" id="ov-findings"></ol>
+    </div>
+  </section>
+
+  <!-- 2. Survival -->
+  <section class="panel" id="tab-survival" role="tabpanel" hidden>
+    <header>
+      <h2>Survival curves: how long do customers stay?</h2>
+      <p>Each line shows the share of a group still active after a given number of months. Customers who have not left yet are counted until their current month (statisticians call them "censored"), so nobody is thrown away.</p>
+    </header>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <label class="field" style="min-width:240px;margin:0">Compare customers by
+          <select id="sv-var"></select>
+        </label>
+        <label class="row small muted"><input type="checkbox" id="sv-ci" checked> Show 95% confidence bands</label>
+      </div>
+      <div class="chart tall" id="sv-chart"></div>
+      <p id="sv-test" class="small"></p>
+      <div class="table-wrap"><table id="sv-table"></table></div>
+    </div>
+  </section>
+
+  <!-- 3. Drivers -->
+  <section class="panel" id="tab-drivers" role="tabpanel" hidden>
+    <header>
+      <h2>Churn drivers: what changes the risk of leaving?</h2>
+      <p>The Cox proportional hazards model estimates how each factor multiplies the monthly risk of leaving, with all other factors held fixed. A hazard ratio of 1.5 means 50% higher risk; 0.5 means half the risk.</p>
+    </header>
+    <div class="grid g2">
+      <div class="card">
+        <h3>Hazard ratios with 95% confidence intervals</h3>
+        <div class="legend-inline" style="margin:6px 0">
+          <span><span class="dot" style="background:var(--series-8)"></span>Raises risk</span>
+          <span><span class="dot" style="background:var(--series-1)"></span>Lowers risk</span>
+          <span><span class="dot" style="background:var(--text-3)"></span>Not statistically significant</span>
+        </div>
+        <label class="row small muted"><input type="checkbox" id="dr-contract"> Also show contract type (from the unstratified model)</label>
+        <div class="chart tall" id="dr-forest" style="height:560px"></div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <h3>Why the model is stratified by contract</h3>
+          <p class="small muted" id="dr-ph"></p>
+        </div>
+        <div class="card">
+          <h3>Which inputs matter most to the best classifier?</h3>
+          <p class="small muted" id="dr-imp-note"></p>
+          <div class="chart" id="dr-imp" style="height:420px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Models -->
+  <section class="panel" id="tab-models" role="tabpanel" hidden>
+    <header>
+      <h2>Model lab: how well can we predict who leaves?</h2>
+      <p>Three classifiers were trained on 75% of customers and tested on the other 25% they never saw. Five-fold cross-validation on the training set checks the scores are stable.</p>
+    </header>
+    <div class="card">
+      <div class="table-wrap"><table id="md-table"></table></div>
+    </div>
+    <div class="grid g2" style="margin-top:16px">
+      <div class="card">
+        <h3>ROC curves (receiver operating characteristic)</h3>
+        <p class="muted small">Higher and further left is better. The diagonal is a coin flip.</p>
+        <div class="chart" id="md-roc"></div>
+      </div>
+      <div class="card">
+        <h3>Calibration: do predicted chances match reality?</h3>
+        <p class="muted small">Each point groups 10% of test customers. On the diagonal, "30% chance" really means 30% left.</p>
+        <div class="chart" id="md-cal"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Decision threshold explorer</h3>
+      <p class="muted small">A customer is flagged as "will leave" when their predicted chance is above the threshold. Move it and watch the trade-off.</p>
+      <div class="grid side" style="margin-top:10px">
+        <div>
+          <label class="field">Model <select id="th-model"></select></label>
+          <label class="field">Threshold: <b id="th-val"></b>
+            <input type="range" id="th-slider" min="0.05" max="0.95" step="0.01" value="0.5">
+          </label>
+          <div class="cm" id="th-cm"></div>
+          <div class="grid g2" id="th-metrics" style="margin-top:12px"></div>
+        </div>
+        <div>
+          <div class="chart" id="th-chart"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Scorer -->
+  <section class="panel" id="tab-score" role="tabpanel" hidden>
+    <header>
+      <h2>Score a customer</h2>
+      <p>Describe a customer. The logistic regression gives their chance of leaving, the Cox model draws their expected survival curve, and the bar chart shows which details push the risk up or down compared with an average customer.</p>
+    </header>
+    <div class="grid side">
+      <form class="card" id="sc-form" onsubmit="return false">
+        <div class="presets">
+          <button type="button" class="icon-btn" data-preset="risky">High-risk example</button>
+          <button type="button" class="icon-btn" data-preset="loyal">Loyal example</button>
+          <button type="button" class="icon-btn" data-preset="average">Typical customer</button>
+        </div>
+        <label class="field">Months as a customer (tenure): <b id="sc-tenure-v"></b>
+          <input type="range" name="tenure" min="0" max="72" step="1"></label>
+        <label class="field">Monthly charge: <b id="sc-monthly-v"></b>
+          <input type="range" name="MonthlyCharges" min="18" max="120" step="1"></label>
+        <label class="field">Contract <select name="Contract"></select></label>
+        <label class="field">Internet service <select name="InternetService"></select></label>
+        <label class="field">Payment method <select name="PaymentMethod"></select></label>
+        <div class="checks" id="sc-checks"></div>
+      </form>
+      <div class="stack">
+        <div class="grid g3">
+          <div class="card tile"><div class="label">Chance of leaving (logistic regression)</div><div class="value" id="sc-prob"></div><div id="sc-band"></div></div>
+          <div class="card tile"><div class="label">Chance still a customer in 12 months (Cox model)</div><div class="value" id="sc-s12"></div><div class="note" id="sc-s12-note"></div></div>
+          <div class="card tile"><div class="label">Expected payments, next 12 months</div><div class="value" id="sc-rev"></div><div class="note">monthly charge × expected months stayed</div></div>
+        </div>
+        <div class="card">
+          <h3>Predicted survival curve versus all customers</h3>
+          <div class="chart short" id="sc-curve"></div>
+        </div>
+        <div class="card">
+          <h3>Why? Reasons behind this score</h3>
+          <p class="muted small">Contribution of each detail to the log-odds of leaving, compared with the average customer. Right = pushes risk up. Services and monthly charge are linked (more services cost more), so read single-service bars together with the monthly charge bar.</p>
+          <div class="chart" id="sc-reasons"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Segments -->
+  <section class="panel" id="tab-segments" role="tabpanel" hidden>
+    <header>
+      <h2>Customer segments</h2>
+      <p id="sg-intro"></p>
+    </header>
+    <div class="grid g3" id="sg-cards"></div>
+    <div class="grid g2" style="margin-top:16px">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h3>Tenure against monthly charge</h3>
+          <label class="row small muted"><input type="checkbox" id="sg-churned"> Only customers who left</label>
+        </div>
+        <div class="chart tall" id="sg-scatter"></div>
+      </div>
+      <div class="card">
+        <h3>Survival curve by segment</h3>
+        <div class="chart tall" id="sg-km"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Simulator -->
+  <section class="panel" id="tab-simulator" role="tabpanel" hidden>
+    <header>
+      <h2>Retention simulator: is a contract offer worth it?</h2>
+      <p>Offer month-to-month customers a longer contract with a discount. The Cox model estimates how long each contacted customer would stay with and without the offer; the logistic regression decides who to contact first.</p>
+    </header>
+    <div class="grid side">
+      <div class="card">
+        <label class="field">Who to contact first
+          <span class="seg-ctl" id="sim-target" style="display:flex;margin-top:4px">
+            <button type="button" data-v="model" aria-pressed="true">Highest risk first</button>
+            <button type="button" data-v="random" aria-pressed="false">Random</button>
+          </span>
+        </label>
+        <label class="field">Share of month-to-month customers contacted: <b id="sim-share-v"></b>
+          <input type="range" id="sim-share" min="0" max="1" step="0.05" value="0.2"></label>
+        <label class="field">Offer
+          <select id="sim-offer"><option value="One year">One-year contract</option><option value="Two year">Two-year contract</option></select></label>
+        <label class="field">Discount on the monthly charge: <b id="sim-discount-v"></b>
+          <input type="range" id="sim-discount" min="0" max="0.4" step="0.01" value="0.05"></label>
+        <label class="field">Share of contacted customers who accept: <b id="sim-accept-v"></b>
+          <input type="range" id="sim-accept" min="0.05" max="0.8" step="0.01" value="0.25"></label>
+        <label class="field">Cost per customer contacted: <b id="sim-cost-v"></b>
+          <input type="range" id="sim-cost" min="0" max="100" step="1" value="10"></label>
+        <label class="field">Time horizon
+          <select id="sim-horizon"><option value="12">12 months</option><option value="24">24 months</option></select></label>
+      </div>
+      <div class="stack">
+        <div class="grid g3" id="sim-tiles"></div>
+        <div class="card">
+          <h3>Net value by share of customers contacted</h3>
+          <p class="muted small">Risk-based targeting versus contacting customers at random, with your current settings.</p>
+          <div class="chart" id="sim-curve"></div>
+        </div>
+        <div class="note-box" id="sim-caveat"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. Method -->
+  <section class="panel" id="tab-method" role="tabpanel" hidden>
+    <header>
+      <h2>Method, assumptions and glossary</h2>
+    </header>
+    <div class="grid g2">
+      <div class="card">
+        <h3>Pipeline</h3>
+        <ol class="findings" id="mt-steps"></ol>
+        <h3 style="margin-top:16px">Honest limitations</h3>
+        <ul class="findings">
+          <li>The data is a single snapshot of a fictional telecom company published by IBM for teaching. Results show the method, not a real company's numbers.</li>
+          <li>Hazard ratios describe association, not cause. Customers who choose long contracts may differ in ways the data does not record, so the simulator's "what if" is an upper-bound scenario, not a causal estimate.</li>
+          <li>Tenure stops at 72 months in the data. The simulator extends each contract's risk beyond month 72 using its average risk over months 61 to 72.</li>
+          <li>Even after stratifying by contract, the proportional hazards test flags some add-on services, because with 7,043 customers small departures become statistically significant. Their hazard ratios are best read as averages over time.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Glossary</h3>
+        <dl class="gloss">
+          <dt>Churn</dt><dd>A customer leaving the company.</dd>
+          <dt>Censored customer</dt><dd>A customer who has not left yet. We know they stayed at least this long, but not when they will leave.</dd>
+          <dt>Kaplan-Meier curve</dt><dd>The share of customers still active after each month, built step by step from who left and who was still being watched.</dd>
+          <dt>Log-rank test</dt><dd>Tests whether two or more Kaplan-Meier curves differ by more than chance.</dd>
+          <dt>Cox proportional hazards model</dt><dd>A regression for time-to-event data. Each factor multiplies the monthly risk (the hazard) by its hazard ratio.</dd>
+          <dt>Stratified Cox model</dt><dd>Each contract type gets its own baseline risk curve, because contract effects change over time.</dd>
+          <dt>Concordance index</dt><dd>For random pairs of customers, how often the model correctly says who leaves first. 0.5 is guessing, 1 is perfect.</dd>
+          <dt>ROC AUC (area under the receiver operating characteristic curve)</dt><dd>The chance that a random leaver gets a higher score than a random stayer.</dd>
+          <dt>Average precision</dt><dd>Summarises the precision-recall curve; better than ROC AUC when leavers are a minority.</dd>
+          <dt>Brier score</dt><dd>Mean squared error of predicted probabilities. Lower is better.</dd>
+          <dt>Precision and recall</dt><dd>Precision: of the customers flagged, how many really left. Recall: of the customers who left, how many were flagged.</dd>
+          <dt>k-means clustering</dt><dd>Groups customers so each one is closest to its group's centre. The silhouette score (from -1 to 1) measures how well separated the groups are.</dd>
+          <dt>Out-of-fold prediction</dt><dd>A score for each customer from a model trained without that customer, so the score is not flattered by memorisation.</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    Personal portfolio project, built with AI assistance. Data: <a id="ft-src" href="https://github.com/IBM/telco-customer-churn-on-icp4d">IBM Telco Customer Churn sample</a>. Analysis generated <span id="ft-date"></span> by <code>run_pipeline.py</code>.
+  </div>
+</footer>
+</body>
+</html>
